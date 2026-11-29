@@ -88,11 +88,11 @@ background:radial-gradient(var(--rule) 2px,transparent 2.5px) 0 0/22px 22px,var(
 .pc{width:34px;height:34px;border-radius:50%;border:3px solid var(--card);background:var(--c);box-shadow:0 0 0 2px var(--acc);cursor:pointer;padding:0}
 .pc[aria-pressed=true]{box-shadow:0 0 0 3px var(--c)}
 #eraser[aria-pressed=true]{background:var(--red);color:#fff;border-color:var(--red)}
-#pad{flex:1;width:100%;min-height:0;touch-action:none;cursor:crosshair}
+#pad{flex:1;width:100%;min-height:0;touch-action:none;cursor:crosshair;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .toprow{display:flex;align-items:center;gap:6px;padding-top:12px}.toprow #sets{flex:1 1 auto}
 @keyframes bob{50%{transform:translateY(-4px)}}
 .wrap:not(.fly):not(.back) .card{animation:bob 3.2s ease-in-out infinite}
-@media(prefers-reduced-motion:reduce){.wrap .card{animation:none}}
+@media(prefers-reduced-motion:reduce),(min-width:820px){.wrap .card{animation:none}}
 @media(prefers-reduced-motion:reduce){.inner,.wrap.fly,.wrap.back{transition:none}}
 </style></head><body>
 <div class="toprow"><div class="chips" id="sets" role="toolbar" aria-label="세트 선택"></div><header><button class="sbtn" id="dir"></button><button class="sbtn" id="reset">처음부터</button></header></div>
@@ -139,20 +139,35 @@ function face(c){
  </div></div><div class="stamp y">Yes ♡</div><div class="stamp n">No !</div>`;
 }
 
-const pad=$('pad'),ctx=pad.getContext('2d');let pen='#7cc8f5',erase=false,penSeen=false,drawing=null,last=null;
-function sizePad(){const r=pad.getBoundingClientRect(),dpr=window.devicePixelRatio||1;if(!r.width)return;
- const img=pad.width?ctx.getImageData(0,0,pad.width,pad.height):null;pad.width=Math.round(r.width*dpr);pad.height=Math.round(r.height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);ctx.lineCap=ctx.lineJoin='round';}
+const pad=$('pad');let ctx=null;try{ctx=pad.getContext('2d',{desynchronized:true})}catch(_){}if(!ctx)ctx=pad.getContext('2d');
+const pen='#7cc8f5';let penSeen=false,drawing=null,pts=[],dpr=1,cw=0,ch=0;
+function setup(){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle=pen;ctx.fillStyle=pen}
+function sizePad(){const r=pad.getBoundingClientRect();if(!r.width||!r.height)return;const nd=window.devicePixelRatio||1;
+ if(Math.round(r.width)===cw&&Math.round(r.height)===ch&&nd===dpr&&pad.width)return;
+ let keep=null;if(pad.width&&pad.height){keep=document.createElement('canvas');keep.width=pad.width;keep.height=pad.height;keep.getContext('2d').drawImage(pad,0,0)}
+ dpr=nd;cw=Math.round(r.width);ch=Math.round(r.height);pad.width=Math.round(r.width*dpr);pad.height=Math.round(r.height*dpr);
+ if(keep)ctx.drawImage(keep,0,0);setup()}
 const padRO=new ResizeObserver(sizePad);padRO.observe(pad);
-function clearPad(){ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,pad.width,pad.height);ctx.restore()}
+function clearPad(){ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,pad.width,pad.height);ctx.restore();setup()}
+for(const t of ['touchstart','touchmove','touchend','gesturestart'])pad.addEventListener(t,e=>{if(e.cancelable)e.preventDefault()},{passive:false});
+pad.addEventListener('contextmenu',e=>e.preventDefault());
+const W=q=>q.pointerType==='pen'?2.4+Math.min(1,q.pressure||.5)*3.2:3.4;
+const P=(q,r)=>({x:q.clientX-r.left,y:q.clientY-r.top,w:W(q)});
 pad.addEventListener('pointerdown',e=>{if(e.pointerType==='pen')penSeen=true;if(penSeen&&e.pointerType==='touch')return;
- drawing=e.pointerId;try{pad.setPointerCapture(e.pointerId)}catch(_){};const r=pad.getBoundingClientRect();last={x:e.clientX-r.left,y:e.clientY-r.top};e.preventDefault()});
-pad.addEventListener('pointermove',e=>{if(e.pointerId!==drawing)return;const r=pad.getBoundingClientRect();
- const pts=e.getCoalescedEvents?e.getCoalescedEvents():[e];
- for(const q of (pts.length?pts:[e])){const x=q.clientX-r.left,y=q.clientY-r.top,pr=q.pressure||.5;
-  ctx.globalCompositeOperation=erase?'destination-out':'source-over';ctx.strokeStyle=pen;ctx.lineWidth=erase?28:(q.pointerType==='pen'?1.5+pr*4:3.2);
-  ctx.beginPath();ctx.moveTo(last.x,last.y);ctx.lineTo(x,y);ctx.stroke();last={x,y}}});
-const endDraw=e=>{if(e.pointerId===drawing)drawing=null};
-pad.addEventListener('pointerup',endDraw);pad.addEventListener('pointercancel',endDraw);
+ if(e.pointerType==='mouse'&&e.button!==0)return;
+ drawing=e.pointerId;try{pad.setPointerCapture(e.pointerId)}catch(_){};const r=pad.getBoundingClientRect();const p=P(e,r);pts=[p];
+ ctx.beginPath();ctx.arc(p.x,p.y,p.w/2,0,Math.PI*2);ctx.fill();e.preventDefault()});
+function addPts(list,r){for(const q of list){const p=P(q,r),a=pts[pts.length-1];if(a&&Math.hypot(p.x-a.x,p.y-a.y)<0.4)continue;pts.push(p);
+ const n=pts.length;if(n<3){const b=pts[n-2];ctx.lineWidth=p.w;ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(p.x,p.y);ctx.stroke();continue}
+ const p0=pts[n-3],p1=pts[n-2],m0={x:(p0.x+p1.x)/2,y:(p0.y+p1.y)/2},m1={x:(p1.x+p.x)/2,y:(p1.y+p.y)/2};
+ ctx.lineWidth=(p1.w+p.w)/2;ctx.beginPath();ctx.moveTo(m0.x,m0.y);ctx.quadraticCurveTo(p1.x,p1.y,m1.x,m1.y);ctx.stroke()}
+ if(pts.length>6)pts=pts.slice(-3)}
+const onMove=e=>{if(e.pointerId!==drawing)return;const r=pad.getBoundingClientRect();const c=e.getCoalescedEvents?e.getCoalescedEvents():[];addPts(c.length?c:[e],r)};
+pad.addEventListener('pointermove',onMove);
+const endDraw=e=>{if(e.pointerId!==drawing)return;const r=pad.getBoundingClientRect();addPts([e],r);
+ const a=pts[pts.length-2],b=pts[pts.length-1];if(a&&b){ctx.lineWidth=b.w;ctx.beginPath();ctx.moveTo((a.x+b.x)/2,(a.y+b.y)/2);ctx.lineTo(b.x,b.y);ctx.stroke()}
+ drawing=null;pts=[]};
+pad.addEventListener('pointerup',endDraw);pad.addEventListener('pointercancel',e=>{if(e.pointerId===drawing){drawing=null;pts=[]}});
 let lastCard=null;
 function render(){
  chipsR();
